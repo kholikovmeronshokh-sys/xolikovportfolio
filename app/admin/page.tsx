@@ -43,6 +43,16 @@ export default function Admin() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!isAuthenticated) return
+
+    const interval = setInterval(() => {
+      loadProjects()
+    }, 5000)
+
+    return () => clearInterval(interval)
+  }, [isAuthenticated])
+
   const loadProjects = async () => {
     try {
       const data = await clientStorage.getProjects()

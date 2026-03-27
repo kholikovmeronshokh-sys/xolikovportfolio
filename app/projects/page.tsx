@@ -13,15 +13,30 @@ export default function Projects() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    clientStorage.getProjects()
-      .then(data => {
-        setProjects(Array.isArray(data) ? data : [])
-        setLoading(false)
-      })
-      .catch(error => {
-        console.error('Failed to fetch projects:', error)
-        setLoading(false)
-      })
+    let active = true
+
+    const loadProjects = () => {
+      clientStorage.getProjects()
+        .then(data => {
+          if (!active) return
+          setProjects(Array.isArray(data) ? data : [])
+          setLoading(false)
+        })
+        .catch(error => {
+          console.error('Failed to fetch projects:', error)
+          if (active) {
+            setLoading(false)
+          }
+        })
+    }
+
+    loadProjects()
+    const interval = setInterval(loadProjects, 5000)
+
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
   }, [])
 
   const categories = ['All', ...Array.from(new Set(projects.map((p: any) => p.category).filter(Boolean)))]

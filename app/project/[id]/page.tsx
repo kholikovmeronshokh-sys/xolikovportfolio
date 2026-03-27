@@ -13,20 +13,35 @@ export default function ProjectDetail() {
   const [currentImageIndex, setCurrentImageIndex] = useState(0)
 
   useEffect(() => {
-    clientStorage.getProject(String(params.id))
-      .then(data => {
-        if (!data) {
-          throw new Error('Project not found')
-        }
+    let active = true
 
-        setProject(data)
-        setLoading(false)
-      })
-      .catch(error => {
-        console.error('Error loading project:', error)
-        setProject(null)
-        setLoading(false)
-      })
+    const loadProject = () => {
+      clientStorage.getProject(String(params.id))
+        .then(data => {
+          if (!active) return
+          if (!data) {
+            throw new Error('Project not found')
+          }
+
+          setProject(data)
+          setLoading(false)
+        })
+        .catch(error => {
+          console.error('Error loading project:', error)
+          if (active) {
+            setProject(null)
+            setLoading(false)
+          }
+        })
+    }
+
+    loadProject()
+    const interval = setInterval(loadProject, 5000)
+
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
   }, [params.id])
 
   useEffect(() => {

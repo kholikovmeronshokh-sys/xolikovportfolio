@@ -9,13 +9,26 @@ export default function Landing() {
   const [projects, setProjects] = useState<any[]>([])
 
   useEffect(() => {
-    clientStorage.getProjects()
-      .then(data => {
-        setProjects((Array.isArray(data) ? data : []).slice(0, 6))
-      })
-      .catch(error => {
-        console.error('Failed to fetch projects:', error)
-      })
+    let active = true
+
+    const loadProjects = () => {
+      clientStorage.getProjects()
+        .then(data => {
+          if (!active) return
+          setProjects((Array.isArray(data) ? data : []).slice(0, 6))
+        })
+        .catch(error => {
+          console.error('Failed to fetch projects:', error)
+        })
+    }
+
+    loadProjects()
+    const interval = setInterval(loadProjects, 5000)
+
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
   }, [])
 
   return (
