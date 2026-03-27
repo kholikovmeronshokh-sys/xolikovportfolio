@@ -3,16 +3,15 @@
 import { motion } from 'framer-motion'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { clientStorage } from '@/lib/clientStorage'
 
 export default function Landing() {
   const [projects, setProjects] = useState<any[]>([])
 
   useEffect(() => {
-    // ONLY load from API - no localStorage
-    fetch('/api/projects')
-      .then(res => res.json())
+    clientStorage.getProjects()
       .then(data => {
-        setProjects(data.slice(0, 6))
+        setProjects((Array.isArray(data) ? data : []).slice(0, 6))
       })
       .catch(error => {
         console.error('Failed to fetch projects:', error)

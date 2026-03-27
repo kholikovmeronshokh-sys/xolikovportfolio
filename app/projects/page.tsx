@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import Masonry from 'react-masonry-css'
+import { clientStorage } from '@/lib/clientStorage'
 
 export default function Projects() {
   const [projects, setProjects] = useState<any[]>([])
@@ -12,11 +13,9 @@ export default function Projects() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // ONLY load from API - no localStorage
-    fetch('/api/projects')
-      .then(res => res.json())
+    clientStorage.getProjects()
       .then(data => {
-        setProjects(data)
+        setProjects(Array.isArray(data) ? data : [])
         setLoading(false)
       })
       .catch(error => {

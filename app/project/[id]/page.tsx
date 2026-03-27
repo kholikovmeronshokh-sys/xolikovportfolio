@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
+import { clientStorage } from '@/lib/clientStorage'
 
 export default function ProjectDetail() {
   const params = useParams()
@@ -12,15 +13,12 @@ export default function ProjectDetail() {
   const [currentImageIndex, setCurrentImageIndex] = useState(0)
 
   useEffect(() => {
-    fetch(`/api/projects/${params.id}`)
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`Project request failed: ${res.status}`)
+    clientStorage.getProject(String(params.id))
+      .then(data => {
+        if (!data) {
+          throw new Error('Project not found')
         }
 
-        return res.json()
-      })
-      .then(data => {
         setProject(data)
         setLoading(false)
       })

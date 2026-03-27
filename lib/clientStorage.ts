@@ -1,23 +1,22 @@
-// Client-side storage wrapper that syncs with API
+// Client-side storage wrapper that syncs with API when available.
 export const clientStorage = {
-  // Save to both localStorage and API
   async saveProject(project: any, token: string) {
-    // Save to localStorage
     const projects = this.getLocalProjects()
-    const existing = projects.findIndex(p => p.id === project.id)
+    const existing = projects.findIndex((p: any) => p.id === project.id)
+
     if (existing >= 0) {
       projects[existing] = project
     } else {
       projects.unshift(project)
     }
+
     localStorage.setItem('portfolio_projects', JSON.stringify(projects))
-    
-    // Also save to API
+
     try {
       const url = existing >= 0 ? `/api/projects/${project.id}` : '/api/projects'
       const method = existing >= 0 ? 'PUT' : 'POST'
-      
-      await fetch(url, {
+
+      const res = await fetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -25,59 +24,72 @@ export const clientStorage = {
         },
         body: JSON.stringify(project)
       })
+
+      if (!res.ok) {
+        const message = await res.text()
+        console.error('API save failed, using localStorage only:', message)
+      }
     } catch (error) {
       console.error('API save failed, using localStorage only:', error)
     }
-    
+
     return project
   },
-  
-  // Get from localStorage first, fallback to API
+
   async getProjects() {
     const local = this.getLocalProjects()
-    if (local.length > 0) {
-      return local
-    }
-    
-    // Fallback to API
+
     try {
       const res = await fetch('/api/projects')
+      if (!res.ok) {
+        return local
+      }
+
       const apiProjects = await res.json()
-      if (apiProjects.length > 0) {
-        localStorage.setItem('portfolio_projects', JSON.stringify(apiProjects))
-        return apiProjects
+      if (Array.isArray(apiProjects) && apiProjects.length > 0) {
+        const merged = [...apiProjects]
+
+        for (const project of local) {
+          if (!merged.some((item: any) => item.id === project.id)) {
+            merged.unshift(project)
+          }
+        }
+
+        localStorage.setItem('portfolio_projects', JSON.stringify(merged))
+        return merged
       }
     } catch (error) {
       console.error('API fetch failed:', error)
     }
-    
-    return []
+
+    return local
   },
-  
-  // Get single project
+
   async getProject(id: string) {
     const projects = await this.getProjects()
     return projects.find((p: any) => p.id === id)
   },
-  
-  // Delete project
+
   async deleteProject(id: string, token: string) {
     const projects = this.getLocalProjects()
     const filtered = projects.filter((p: any) => p.id !== id)
     localStorage.setItem('portfolio_projects', JSON.stringify(filtered))
-    
-    // Also delete from API
+
     try {
-      await fetch(`/api/projects/${id}`, {
+      const res = await fetch(`/api/projects/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })
+
+      if (!res.ok) {
+        const message = await res.text()
+        console.error('API delete failed, using localStorage only:', message)
+      }
     } catch (error) {
-      console.error('API delete failed:', error)
+      console.error('API delete failed, using localStorage only:', error)
     }
   },
-  
-  // Helper: get from localStorage
+
   getLocalProjects(): any[] {
     if (typeof window === 'undefined') return []
     const data = localStorage.getItem('portfolio_projects')

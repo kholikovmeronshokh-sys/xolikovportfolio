@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
+import { clientStorage } from '@/lib/clientStorage'
 
 export default function Admin() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -44,8 +45,7 @@ export default function Admin() {
 
   const loadProjects = async () => {
     try {
-      const res = await fetch('/api/projects')
-      const data = await res.json()
+      const data = await clientStorage.getProjects()
       setProjects(Array.isArray(data) ? data : [])
     } catch (error) {
       console.error('Failed to fetch projects:', error)
@@ -86,19 +86,10 @@ export default function Admin() {
     }
 
     try {
-      const projects = await fetch('/api/projects').then(res => res.json())
+      const projects = await clientStorage.getProjects()
 
       for (const project of projects) {
-        const res = await fetch(`/api/projects/${project.id}`, {
-          method: 'DELETE',
-          headers: { 'Authorization': `Bearer ${token}` }
-        })
-
-        if (res.status === 401) {
-          forceLogout()
-          alert('Session expired. Please login again.')
-          return
-        }
+        await clientStorage.deleteProject(project.id, token)
       }
 
       setProjects([])
@@ -138,37 +129,10 @@ export default function Admin() {
     }
 
     try {
-      const url = editingProject
-        ? `/api/projects/${editingProject.id}`
-        : '/api/projects'
-
-      const method = editingProject ? 'PUT' : 'POST'
-
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(dataToSend)
-      })
-
-      if (res.status === 401) {
-        forceLogout()
-        alert('Session expired. Please login again.')
-        return
-      }
-
-      if (res.ok) {
-        await loadProjects()
-        resetForm()
-        alert('Project saved successfully!')
-      } else {
-        const error = await res.text()
-        console.error('Save error:', error)
-        alert('Error saving project: ' + error)
-      }
-
+      await clientStorage.saveProject(dataToSend, token)
+      await loadProjects()
+      resetForm()
+      alert('Project saved successfully!')
     } catch (error) {
       console.error('Network error:', error)
       alert('Network error. Please try again.')
@@ -186,29 +150,61 @@ export default function Admin() {
     }
 
     try {
-      const res = await fetch(`/api/projects/${id}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
-
-      if (res.status === 401) {
-        forceLogout()
-        alert('Session expired. Please login again.')
-        return
-      }
-
-      if (res.ok) {
-        await loadProjects()
-        alert('Project deleted successfully!')
-      } else {
-        alert('Error deleting project')
-      }
-
+      await clientStorage.deleteProject(id, token)
+      await loadProjects()
+      alert('Project deleted successfully!')
     } catch (error) {
       console.error('Delete error:', error)
       alert('Error deleting project. Please try again.')
     }
   }
+
+  const compressImage = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+
+      reader.onload = () => {
+        const image = new Image()
+
+        image.onload = () => {
+          const canvas = document.createElement('canvas')
+          const maxWidth = 1600
+          const maxHeight = 1600
+          let { width, height } = image
+
+          const ratio = Math.min(maxWidth / width, maxHeight / height, 1)
+          width = Math.round(width * ratio)
+          height = Math.round(height * ratio)
+
+          canvas.width = width
+          canvas.height = height
+
+          const context = canvas.getContext('2d')
+          if (!context) {
+            reject(new Error('Canvas is not supported'))
+            return
+          }
+
+          context.drawImage(image, 0, 0, width, height)
+
+          let quality = 0.85
+          let result = canvas.toDataURL('image/jpeg', quality)
+
+          while (result.length > 2_000_000 && quality > 0.45) {
+            quality -= 0.1
+            result = canvas.toDataURL('image/jpeg', quality)
+          }
+
+          resolve(result)
+        }
+
+        image.onerror = () => reject(new Error(`Failed to load image: ${file.name}`))
+        image.src = reader.result as string
+      }
+
+      reader.onerror = () => reject(new Error(`Failed to read image: ${file.name}`))
+      reader.readAsDataURL(file)
+    })
 
   const handleEdit = (project: any) => {
     setEditingProject(project)
@@ -238,38 +234,28 @@ export default function Admin() {
     }
 
     const filesToProcess = Array.from(files).slice(0, remainingSlots)
-    let processedCount = 0
 
-    filesToProcess.forEach((file, idx) => {
-      if (file.size > 2 * 1024 * 1024) {
-        alert(`Image ${file.name} is too large. Max 2MB per image.`)
-        return
-      }
+    Promise.all(
+      filesToProcess.map(async (file) => {
+        const compressed = await compressImage(file)
 
-      const reader = new FileReader()
-
-      reader.onload = (event) => {
-        const result = event.target?.result as string
-        if (result) {
-          setFormData(prev => ({
-            ...prev,
-            images: [...prev.images, result]
-          }))
-          processedCount++
-
-          if (processedCount === filesToProcess.length) {
-            console.log(`All ${processedCount} images loaded!`)
-          }
+        if (compressed.length > 2_600_000) {
+          throw new Error(`Image ${file.name} is still too large after compression.`)
         }
-      }
 
-      reader.onerror = (error) => {
-        console.error(`Error reading image ${idx + 1}:`, error)
-        alert(`Failed to load image: ${file.name}`)
-      }
-
-      reader.readAsDataURL(file)
-    })
+        return compressed
+      })
+    )
+      .then((images) => {
+        setFormData(prev => ({
+          ...prev,
+          images: [...prev.images, ...images]
+        }))
+      })
+      .catch((error) => {
+        console.error('Image compression error:', error)
+        alert(error.message || 'Failed to process image')
+      })
   }
 
   const removeImage = (index: number) => {
