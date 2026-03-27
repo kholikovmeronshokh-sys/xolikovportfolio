@@ -12,34 +12,32 @@ export default function ProjectDetail() {
   const [currentImageIndex, setCurrentImageIndex] = useState(0)
 
   useEffect(() => {
-    // ONLY load from API - no localStorage
     fetch(`/api/projects/${params.id}`)
-      .then(res => res.json())
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Project request failed: ${res.status}`)
+        }
+
+        return res.json()
+      })
       .then(data => {
-        console.log('📥 Project loaded from API:', {
-          id: data.id,
-          title: data.title,
-          hasImages: data.images && data.images.length > 0,
-          imageCount: data.images?.length || 0,
-          hasVideo: !!data.video,
-          firstImagePreview: data.images?.[0] ? data.images[0].substring(0, 50) + '...' : 'none'
-        })
         setProject(data)
         setLoading(false)
       })
       .catch(error => {
         console.error('Error loading project:', error)
+        setProject(null)
         setLoading(false)
       })
   }, [params.id])
 
   useEffect(() => {
     if (!project || !project.images || project.images.length <= 1) return
-    
+
     const interval = setInterval(() => {
       setCurrentImageIndex((prev) => (prev + 1) % project.images.length)
     }, 3000)
-    
+
     return () => clearInterval(interval)
   }, [project])
 
@@ -78,7 +76,6 @@ export default function ProjectDetail() {
 
   return (
     <div className="min-h-screen">
-      {/* Navigation */}
       <nav className="fixed top-0 w-full z-50 glass">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
           <Link href="/landing">
@@ -96,17 +93,15 @@ export default function ProjectDetail() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
         >
-          {/* Back Button */}
           <Link href="/projects">
             <button className="mb-6 sm:mb-8 text-sm sm:text-base text-gray-400 hover:text-white transition flex items-center gap-2">
-              ← Back to Projects
+              Back to Projects
             </button>
           </Link>
 
-          {/* Media Section */}
           <div className="glass rounded-2xl overflow-hidden mb-8">
             {project.video ? (
-              <video 
+              <video
                 src={project.video}
                 controls
                 className="w-full h-auto"
@@ -114,38 +109,34 @@ export default function ProjectDetail() {
             ) : project.images && project.images.length > 0 ? (
               <div className="relative bg-gray-900">
                 <div className="w-full min-h-[300px] sm:min-h-[400px] flex items-center justify-center">
-                  <img 
+                  <img
                     src={project.images[currentImageIndex]}
                     alt={`${project.title} - ${currentImageIndex + 1}`}
                     className="w-full h-auto max-h-[600px] object-contain"
                     style={{ display: 'block' }}
                   />
                 </div>
-                
+
                 {project.images.length > 1 && (
                   <>
-                    {/* Counter */}
                     <div className="absolute bottom-4 right-4 bg-black/80 px-3 py-2 rounded-lg text-sm font-medium z-20">
                       {currentImageIndex + 1} / {project.images.length}
                     </div>
-                    
-                    {/* Left Arrow */}
+
                     <button
                       onClick={prevImage}
                       className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 bg-black/80 hover:bg-black w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition z-20 text-xl"
                     >
-                      ←
+                      ‹
                     </button>
-                    
-                    {/* Right Arrow */}
+
                     <button
                       onClick={nextImage}
                       className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 bg-black/80 hover:bg-black w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition z-20 text-xl"
                     >
-                      →
+                      ›
                     </button>
-                    
-                    {/* Dots */}
+
                     <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2 z-20">
                       {project.images.map((_: any, index: number) => (
                         <button
@@ -162,36 +153,35 @@ export default function ProjectDetail() {
               </div>
             ) : (
               <div className="w-full aspect-video flex flex-col items-center justify-center bg-gray-900">
-                <span className="text-6xl mb-4">📁</span>
+                <span className="text-6xl mb-4">Folder</span>
                 <p className="text-gray-500 text-lg">No images available</p>
               </div>
             )}
           </div>
 
-          {/* Content */}
           <div className="glass rounded-2xl p-6 sm:p-8">
             {project.category && (
               <span className="inline-block text-sm px-3 py-1.5 rounded-full bg-gradient-to-r from-purple-600/30 to-green-600/30 text-purple-300 mb-4 border border-purple-500/30">
                 {project.category}
               </span>
             )}
-            
+
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 gradient-text">
               {project.title}
             </h1>
-            
+
             <p className="text-gray-300 text-sm sm:text-base md:text-lg mb-8 leading-relaxed whitespace-pre-wrap">
               {project.description}
             </p>
 
             {project.link && (
-              <a 
+              <a
                 href={project.link}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-primary inline-block text-sm sm:text-base"
               >
-                View Project →
+                View Project
               </a>
             )}
           </div>

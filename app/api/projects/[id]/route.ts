@@ -1,28 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import jwt from 'jsonwebtoken'
-
-const PROJECTS_KEY = 'portfolio:projects'
-
-// Simple in-memory store for development
-let memoryStore: any[] = []
-
-// Try to use Vercel KV if available
-async function getKV() {
-  try {
-    if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
-      const { kv } = await import('@vercel/kv')
-      return kv
-    }
-  } catch (error) {
-    console.log('KV not available, using memory store')
-  }
-  return null
-}
+import { getProjects, saveProjects } from '@/lib/projectStore'
 
 function verifyToken(request: NextRequest) {
   const authHeader = request.headers.get('authorization')
-  if (!authHeader) return false
-  
+  if (!authHeader?.startsWith('Bearer ')) return false
+
   const token = authHeader.split(' ')[1]
   try {
     jwt.verify(token, process.env.JWT_SECRET || 'secret')
@@ -37,15 +20,7 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const kvClient = await getKV()
-    let projects: any[] = []
-    
-    if (kvClient) {
-      projects = await kvClient.get(PROJECTS_KEY) || []
-    } else {
-      projects = memoryStore
-    }
-    
+    const projects = await getProjects()
     const project = projects.find((p: any) => p.id === params.id)
     
     if (!project) {
@@ -69,22 +44,12 @@ export async function PUT(
   
   try {
     const body = await request.json()
-    const kvClient = await getKV()
-    
-    if (kvClient) {
-      const projects: any = await kvClient.get(PROJECTS_KEY) || []
-      const index = projects.findIndex((p: any) => p.id === params.id)
-      if (index !== -1) {
-        projects[index] = { ...projects[index], ...body }
-        await kvClient.set(PROJECTS_KEY, projects)
-        return NextResponse.json(projects[index])
-      }
-    } else {
-      const index = memoryStore.findIndex((p: any) => p.id === params.id)
-      if (index !== -1) {
-        memoryStore[index] = { ...memoryStore[index], ...body }
-        return NextResponse.json(memoryStore[index])
-      }
+    const projects = await getProjects()
+    const index = projects.findIndex((p: any) => p.id === params.id)
+    if (index !== -1) {
+      projects[index] = { ...projects[index], ...body }
+      await saveProjects(projects)
+      return NextResponse.json(projects[index])
     }
     
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -103,15 +68,9 @@ export async function DELETE(
   }
   
   try {
-    const kvClient = await getKV()
-    
-    if (kvClient) {
-      const projects: any = await kvClient.get(PROJECTS_KEY) || []
-      const filtered = projects.filter((p: any) => p.id !== params.id)
-      await kvClient.set(PROJECTS_KEY, filtered)
-    } else {
-      memoryStore = memoryStore.filter((p: any) => p.id !== params.id)
-    }
+    const projects = await getProjects()
+    const filtered = projects.filter((p: any) => p.id !== params.id)
+    await saveProjects(filtered)
     
     return NextResponse.json({ success: true })
   } catch (error) {

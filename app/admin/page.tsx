@@ -15,11 +15,24 @@ export default function Admin() {
     title: '',
     description: '',
     link: '',
-    category: '', // New: category field
-    mediaType: 'images' as 'images' | 'video', // New: media type selector
-    images: [] as string[], // Multiple images (max 6)
+    category: '',
+    mediaType: 'images' as 'images' | 'video',
+    images: [] as string[],
     video: ''
   })
+
+  const resetForm = () => {
+    setFormData({ title: '', description: '', link: '', category: '', mediaType: 'images', images: [], video: '' })
+    setShowForm(false)
+    setEditingProject(null)
+  }
+
+  const forceLogout = () => {
+    localStorage.removeItem('adminToken')
+    setIsAuthenticated(false)
+    setProjects([])
+    resetForm()
+  }
 
   useEffect(() => {
     const token = localStorage.getItem('adminToken')
@@ -30,11 +43,10 @@ export default function Admin() {
   }, [])
 
   const loadProjects = async () => {
-    // ONLY load from API - no localStorage
     try {
       const res = await fetch('/api/projects')
       const data = await res.json()
-      setProjects(data)
+      setProjects(Array.isArray(data) ? data : [])
     } catch (error) {
       console.error('Failed to fetch projects:', error)
     }
@@ -47,7 +59,7 @@ export default function Admin() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password })
     })
-    
+
     if (res.ok) {
       const data = await res.json()
       localStorage.setItem('adminToken', data.token)
@@ -59,31 +71,38 @@ export default function Admin() {
   }
 
   const handleLogout = () => {
-    localStorage.removeItem('adminToken')
-    setIsAuthenticated(false)
+    forceLogout()
   }
 
   const clearAllProjects = async () => {
-    if (!confirm('⚠️ WARNING: This will delete ALL projects permanently! Are you absolutely sure?')) return
+    if (!confirm('WARNING: This will delete ALL projects permanently! Are you absolutely sure?')) return
     if (!confirm('This is your last chance. Delete ALL projects?')) return
-    
+
     const token = localStorage.getItem('adminToken')
-    
+    if (!token) {
+      forceLogout()
+      alert('Login again and try once more.')
+      return
+    }
+
     try {
-      // Get all projects
       const projects = await fetch('/api/projects').then(res => res.json())
-      
-      // Delete each one from API
+
       for (const project of projects) {
-        await fetch(`/api/projects/${project.id}`, {
+        const res = await fetch(`/api/projects/${project.id}`, {
           method: 'DELETE',
           headers: { 'Authorization': `Bearer ${token}` }
         })
+
+        if (res.status === 401) {
+          forceLogout()
+          alert('Session expired. Please login again.')
+          return
+        }
       }
-      
+
       setProjects([])
       alert('All projects deleted!')
-      console.log('✓ All projects cleared')
     } catch (error) {
       console.error('Error clearing projects:', error)
       alert('Error clearing projects')
@@ -92,21 +111,24 @@ export default function Admin() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    
-    // Validate: must have either images or video
+
     if (formData.mediaType === 'images' && formData.images.length === 0) {
       alert('Please add at least one image')
       return
     }
-    
+
     if (formData.mediaType === 'video' && !formData.video) {
       alert('Please add a video')
       return
     }
-    
+
     const token = localStorage.getItem('adminToken')
-    
-    // Prepare data: clear unused media type
+    if (!token) {
+      forceLogout()
+      alert('Login again and try once more.')
+      return
+    }
+
     const dataToSend = {
       ...formData,
       id: editingProject?.id || Date.now().toString(),
@@ -114,26 +136,14 @@ export default function Admin() {
       video: formData.mediaType === 'video' ? formData.video : '',
       createdAt: editingProject?.createdAt || new Date().toISOString()
     }
-    
-    console.log('📤 Submitting project:', {
-      id: dataToSend.id,
-      title: dataToSend.title,
-      category: dataToSend.category,
-      mediaType: dataToSend.mediaType,
-      imageCount: dataToSend.images.length,
-      hasVideo: !!dataToSend.video,
-      isEdit: !!editingProject,
-      firstImagePreview: dataToSend.images[0] ? dataToSend.images[0].substring(0, 50) + '...' : 'none'
-    })
-    
+
     try {
-      // Save to API (Vercel KV if connected)
-      const url = editingProject 
+      const url = editingProject
         ? `/api/projects/${editingProject.id}`
         : '/api/projects'
-      
+
       const method = editingProject ? 'PUT' : 'POST'
-      
+
       const res = await fetch(url, {
         method,
         headers: {
@@ -142,66 +152,65 @@ export default function Admin() {
         },
         body: JSON.stringify(dataToSend)
       })
-      
+
+      if (res.status === 401) {
+        forceLogout()
+        alert('Session expired. Please login again.')
+        return
+      }
+
       if (res.ok) {
-        const result = await res.json()
-        console.log('✓ Project saved successfully:', {
-          id: result.id,
-          title: result.title,
-          hasImages: result.images && result.images.length > 0,
-          imageCount: result.images?.length || 0
-        })
-        
-        // Reload from API to sync
         await loadProjects()
-        
-        setFormData({ title: '', description: '', link: '', category: '', mediaType: 'images', images: [], video: '' })
-        setShowForm(false)
-        setEditingProject(null)
+        resetForm()
         alert('Project saved successfully!')
       } else {
         const error = await res.text()
-        console.error('✗ Save error:', error)
+        console.error('Save error:', error)
         alert('Error saving project: ' + error)
       }
-      
+
     } catch (error) {
-      console.error('✗ Network error:', error)
+      console.error('Network error:', error)
       alert('Network error. Please try again.')
     }
   }
 
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this project? This cannot be undone.')) return
-    
+
     const token = localStorage.getItem('adminToken')
-    
+    if (!token) {
+      forceLogout()
+      alert('Login again and try once more.')
+      return
+    }
+
     try {
-      console.log('🗑️ Deleting project:', id)
-      
-      // Delete from API
       const res = await fetch(`/api/projects/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })
-      
+
+      if (res.status === 401) {
+        forceLogout()
+        alert('Session expired. Please login again.')
+        return
+      }
+
       if (res.ok) {
-        console.log('✓ Deleted from API')
-        // Reload from API to sync
         await loadProjects()
         alert('Project deleted successfully!')
       } else {
         alert('Error deleting project')
       }
-      
+
     } catch (error) {
-      console.error('✗ Delete error:', error)
+      console.error('Delete error:', error)
       alert('Error deleting project. Please try again.')
     }
   }
 
   const handleEdit = (project: any) => {
-    console.log('Editing project:', project)
     setEditingProject(project)
     setFormData({
       title: project.title,
@@ -219,50 +228,46 @@ export default function Admin() {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files || files.length === 0) return
-    
+
     const currentImages = formData.images.length
     const remainingSlots = 6 - currentImages
-    
+
     if (remainingSlots <= 0) {
       alert('Maximum 6 images allowed')
       return
     }
-    
+
     const filesToProcess = Array.from(files).slice(0, remainingSlots)
     let processedCount = 0
-    
-    console.log(`Starting to process ${filesToProcess.length} images...`)
-    
+
     filesToProcess.forEach((file, idx) => {
-      // Check file size (max 2MB per image)
       if (file.size > 2 * 1024 * 1024) {
         alert(`Image ${file.name} is too large. Max 2MB per image.`)
         return
       }
-      
+
       const reader = new FileReader()
-      
+
       reader.onload = (event) => {
         const result = event.target?.result as string
         if (result) {
-          console.log(`✓ Image ${idx + 1} loaded successfully (${Math.round(result.length / 1024)}KB)`)
           setFormData(prev => ({
             ...prev,
             images: [...prev.images, result]
           }))
           processedCount++
-          
+
           if (processedCount === filesToProcess.length) {
             console.log(`All ${processedCount} images loaded!`)
           }
         }
       }
-      
+
       reader.onerror = (error) => {
-        console.error(`✗ Error reading image ${idx + 1}:`, error)
+        console.error(`Error reading image ${idx + 1}:`, error)
         alert(`Failed to load image: ${file.name}`)
       }
-      
+
       reader.readAsDataURL(file)
     })
   }
@@ -277,7 +282,7 @@ export default function Admin() {
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    
+
     const reader = new FileReader()
     reader.onloadend = () => {
       setFormData(prev => ({ ...prev, video: reader.result as string }))
@@ -320,7 +325,6 @@ export default function Admin() {
 
   return (
     <div className="min-h-screen">
-      {/* Navigation */}
       <nav className="fixed top-0 w-full z-50 glass">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
           <Link href="/landing">
@@ -345,7 +349,7 @@ export default function Admin() {
               className="px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded-lg transition text-sm"
               title="Delete all projects"
             >
-              🗑️ Clear All
+              Clear All
             </button>
             <button
               onClick={() => {
@@ -360,7 +364,6 @@ export default function Admin() {
           </div>
         </div>
 
-        {/* Form */}
         {showForm && (
           <motion.div
             initial={{ opacity: 0, y: -20 }}
@@ -379,7 +382,7 @@ export default function Admin() {
                 className="w-full glass rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-purple-500"
                 required
               />
-              
+
               <input
                 type="text"
                 placeholder="Category (e.g., Website, Telegram Bot, Mobile App)"
@@ -388,7 +391,7 @@ export default function Admin() {
                 className="w-full glass rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-purple-500"
                 required
               />
-              
+
               <textarea
                 placeholder="Description"
                 value={formData.description}
@@ -403,8 +406,7 @@ export default function Admin() {
                 onChange={(e) => setFormData({ ...formData, link: e.target.value })}
                 className="w-full glass rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-purple-500"
               />
-              
-              {/* Media Type Selector */}
+
               <div className="space-y-4">
                 <label className="block text-sm text-gray-400 mb-2">Media Type (Choose One)</label>
                 <div className="flex gap-4">
@@ -417,7 +419,7 @@ export default function Admin() {
                         : 'glass hover:bg-white/10'
                     }`}
                   >
-                    📷 Images (up to 6)
+                    Images (up to 6)
                   </button>
                   <button
                     type="button"
@@ -428,12 +430,11 @@ export default function Admin() {
                         : 'glass hover:bg-white/10'
                     }`}
                   >
-                    🎥 Video
+                    Video
                   </button>
                 </div>
               </div>
-              
-              {/* Conditional Media Upload */}
+
               {formData.mediaType === 'images' ? (
                 <div>
                   <label className="block text-sm text-gray-400 mb-2">
@@ -451,16 +452,12 @@ export default function Admin() {
                     <div className="mt-4 grid grid-cols-3 gap-2">
                       {formData.images.map((img, index) => (
                         <div key={index} className="relative group">
-                          <img 
-                            src={img} 
-                            alt={`Preview ${index + 1}`} 
-                            className="rounded-lg w-full h-24 object-cover" 
+                          <img
+                            src={img}
+                            alt={`Preview ${index + 1}`}
+                            className="rounded-lg w-full h-24 object-cover"
                             onError={(e) => {
-                              console.error('Preview image error:', index)
                               e.currentTarget.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="%23333" width="100" height="100"/><text x="50" y="50" text-anchor="middle" fill="%23999" font-size="14">Error</text></svg>'
-                            }}
-                            onLoad={() => {
-                              console.log('Preview loaded:', index)
                             }}
                           />
                           <button
@@ -468,7 +465,7 @@ export default function Admin() {
                             onClick={() => removeImage(index)}
                             className="absolute top-1 right-1 bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
                           >
-                            ×
+                            x
                           </button>
                           <div className="absolute bottom-1 left-1 bg-black/70 text-white text-xs px-1 rounded">
                             {index + 1}
@@ -500,7 +497,6 @@ export default function Admin() {
           </motion.div>
         )}
 
-        {/* Projects List */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {projects.length === 0 ? (
             <div className="col-span-full text-center py-20">
@@ -527,11 +523,11 @@ export default function Admin() {
                     </span>
                     {project.video ? (
                       <span className="text-xs px-2 py-1 rounded-full bg-green-600/30 text-green-300">
-                        🎥 Video
+                        Video
                       </span>
                     ) : (
                       <span className="text-xs px-2 py-1 rounded-full bg-blue-600/30 text-blue-300">
-                        📷 {project.images?.length || 0} Images
+                        {project.images?.length || 0} Images
                       </span>
                     )}
                   </div>
