@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import jwt from 'jsonwebtoken'
-import { getProjects, saveProjects } from '@/lib/projectStore'
+import { getProjects, saveProjects, StorageConfigError } from '@/lib/projectStore'
 
 function verifyToken(request: NextRequest) {
   const authHeader = request.headers.get('authorization')
@@ -50,6 +50,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(newProject)
   } catch (error) {
     console.error('POST Error:', error)
+    if (error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 })
+    }
     return NextResponse.json({ error: 'Server error' }, { status: 500 })
   }
 }
@@ -75,6 +78,9 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   } catch (error) {
     console.error('PUT Error:', error)
+    if (error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 })
+    }
     return NextResponse.json({ error: 'Server error' }, { status: 500 })
   }
 }
@@ -95,6 +101,9 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error('DELETE Error:', error)
+    if (error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 })
+    }
     return NextResponse.json({ error: 'Server error' }, { status: 500 })
   }
 }

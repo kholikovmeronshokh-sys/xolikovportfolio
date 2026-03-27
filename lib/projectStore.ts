@@ -5,6 +5,7 @@ const PROJECTS_KEY = 'portfolio:projects'
 const PROJECTS_FILE = path.join(process.cwd(), 'data', 'projects.json')
 
 type Project = Record<string, any>
+export class StorageConfigError extends Error {}
 
 export async function getKV() {
   try {
@@ -50,6 +51,12 @@ export async function saveProjects(projects: Project[]) {
   if (kvClient) {
     await kvClient.set(PROJECTS_KEY, projects)
     return
+  }
+
+  if (process.env.VERCEL) {
+    throw new StorageConfigError(
+      'Storage is not configured on Vercel. Connect Vercel KV and add KV_REST_API_URL plus KV_REST_API_TOKEN.'
+    )
   }
 
   await mkdir(path.dirname(PROJECTS_FILE), { recursive: true })
